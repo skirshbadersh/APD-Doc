@@ -29,10 +29,11 @@ export async function updateSession(request: NextRequest) {
     }
   );
 
-  // Refresh the session
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Refresh the session and verify the JWT. getClaims() verifies locally when
+  // the project uses asymmetric signing keys, avoiding an Auth server round-trip
+  // on every navigation (getUser() always makes one).
+  const { data } = await supabase.auth.getClaims();
+  const user = data?.claims ?? null;
 
   // Redirect unauthenticated users to login (except for public routes)
   const isPublicRoute =

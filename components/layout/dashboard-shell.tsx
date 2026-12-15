@@ -13,7 +13,7 @@ import {
   Settings,
   LogOut,
 } from "lucide-react";
-import type { User } from "@supabase/supabase-js";
+import type { AuthUser } from "@/lib/supabase/auth";
 import type { Profile } from "@/lib/types/database";
 
 const navItems = [
@@ -27,7 +27,7 @@ export function DashboardShell({
   profile,
   children,
 }: {
-  user: User;
+  user: AuthUser;
   profile: Profile | null;
   children: React.ReactNode;
 }) {

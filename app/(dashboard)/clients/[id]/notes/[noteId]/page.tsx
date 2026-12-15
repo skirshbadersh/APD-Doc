@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getAuthUser } from "@/lib/supabase/auth";
 import { getClient } from "@/lib/queries/clients";
 import { getNote } from "@/lib/queries/notes";
 import { NoteViewClient } from "@/components/notes/note-view-client";
@@ -11,7 +12,7 @@ export default async function NoteDetailPage({
 }) {
   const { id, noteId } = await params;
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getAuthUser();
   if (!user) redirect("/login");
 
   const { data: client, error: clientErr } = await getClient(supabase, id);

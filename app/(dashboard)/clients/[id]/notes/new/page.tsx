@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getAuthUser } from "@/lib/supabase/auth";
 import {
   getClient, getClientConsiderations, getClientContacts,
   getClientServices, getClientGoals, getClientMedications,
@@ -16,7 +17,7 @@ export default async function NewNotePage({
   const { id } = await params;
   const sp = await searchParams;
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getAuthUser();
   if (!user) redirect("/login");
 
   // Determine month/year (from query params or current date)

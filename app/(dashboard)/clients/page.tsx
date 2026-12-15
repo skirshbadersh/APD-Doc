@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getAuthUser } from "@/lib/supabase/auth";
 import { getClients } from "@/lib/queries/clients";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -62,7 +63,7 @@ const STATUS_SORT: Record<string, number> = {
 
 export default async function ClientsPage() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getAuthUser();
   if (!user) redirect("/login");
 
   const { data: clients } = await getClients(supabase);
