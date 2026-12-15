@@ -66,7 +66,20 @@ export default async function ClientsPage() {
   const user = await getAuthUser();
   if (!user) redirect("/login");
 
-  const { data: clients } = await getClients(supabase);
+  // Fetch clients and this month's calendar entries in parallel. The calendar
+  // query doesn't need the client IDs: row-level security already limits it to
+  // this user's clients, and entries for inactive clients are ignored below.
+  const now = new Date();
+  const currentMonth = now.getMonth() + 1;
+  const currentYear = now.getFullYear();
+
+  const [{ data: clients }, { data: calEntries }] = await Promise.all([
+    getClients(supabase),
+    supabase
+      .from("annual_calendar")
+      .select("client_id, month, year, status, required_contact_1_type, required_contact_1_category, required_contact_1_note_id, required_contact_2_type, required_contact_2_category, required_contact_2_note_id")
+      .or(`and(month.eq.${currentMonth},year.eq.${currentYear}),and(status.eq.pending,or(year.lt.${currentYear},and(year.eq.${currentYear},month.lt.${currentMonth})))`),
+  ]);
 
   if (!clients || clients.length === 0) {
     return (
@@ -91,18 +104,6 @@ export default async function ClientsPage() {
       </div>
     );
   }
-
-  // Fetch current month calendar data for all clients
-  const now = new Date();
-  const currentMonth = now.getMonth() + 1;
-  const currentYear = now.getFullYear();
-
-  const clientIds = clients.map((c) => c.id);
-  const { data: calEntries } = await supabase
-    .from("annual_calendar")
-    .select("client_id, month, year, status, required_contact_1_type, required_contact_1_category, required_contact_1_note_id, required_contact_2_type, required_contact_2_category, required_contact_2_note_id")
-    .in("client_id", clientIds)
-    .or(`and(month.eq.${currentMonth},year.eq.${currentYear}),and(status.eq.pending,or(year.lt.${currentYear},and(year.eq.${currentYear},month.lt.${currentMonth})))`);
 
   // Build lookup: clientId -> current month entry + overdue flag
   const currentMonthMap = new Map<string, typeof calEntries extends (infer T)[] | null ? T : never>();
