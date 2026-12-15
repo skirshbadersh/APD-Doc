@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getAuthUser } from "@/lib/supabase/auth";
+import { getAuthUser, getProfile } from "@/lib/supabase/auth";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { ProfileSetupModal } from "@/components/layout/profile-setup-modal";
 
@@ -9,18 +8,12 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const user = await getAuthUser();
+  // Run the auth check and profile load together.
+  const [user, profile] = await Promise.all([getAuthUser(), getProfile()]);
 
   if (!user) {
     redirect("/login");
   }
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .single();
 
   const needsSetup = !profile?.qo_name;
 

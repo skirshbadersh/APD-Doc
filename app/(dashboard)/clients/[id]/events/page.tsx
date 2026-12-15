@@ -11,17 +11,19 @@ export default async function ClientEventsPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-  const user = await getAuthUser();
+  const userPromise = getAuthUser(); // runs alongside the data loads below
+
+  const [{ data: client, error }, { data: events }] = await Promise.all([
+    getClient(supabase, id),
+    supabase
+      .from("client_events")
+      .select("*")
+      .eq("client_id", id)
+      .order("event_date", { ascending: false }),
+  ]);
+  const user = await userPromise;
   if (!user) redirect("/login");
-
-  const { data: client, error } = await getClient(supabase, id);
   if (error || !client) notFound();
-
-  const { data: events } = await supabase
-    .from("client_events")
-    .select("*")
-    .eq("client_id", id)
-    .order("event_date", { ascending: false });
 
   return (
     <div>

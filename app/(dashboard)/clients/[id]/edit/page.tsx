@@ -11,13 +11,15 @@ export default async function EditClientPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-  const user = await getAuthUser();
+  const userPromise = getAuthUser(); // runs alongside the data loads below
+
+  const [{ data: client, error }, { data: considerations }] = await Promise.all([
+    getClient(supabase, id),
+    getClientConsiderations(supabase, id),
+  ]);
+  const user = await userPromise;
   if (!user) redirect("/login");
-
-  const { data: client, error } = await getClient(supabase, id);
   if (error || !client) notFound();
-
-  const { data: considerations } = await getClientConsiderations(supabase, id);
 
   return (
     <div>

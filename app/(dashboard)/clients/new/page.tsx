@@ -23,8 +23,11 @@ export default function NewClientPage() {
 
   useEffect(() => {
     const supabase = createClient();
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      if (user) setUserId(user.id);
+    // getSession() reads the session cookie locally (no network trip). The ID
+    // is only used to fill clients.user_id; the database's row-level security
+    // still rejects any insert that doesn't match the real signed-in user.
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session) setUserId(session.user.id);
     });
   }, []);
 

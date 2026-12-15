@@ -42,27 +42,15 @@ export async function linkNoteToCalendar(
     ? { required_contact_1_note_id: noteId }
     : { required_contact_2_note_id: noteId };
 
-  await supabase
-    .from("annual_calendar")
-    .update(updateField)
-    .eq("id", calEntry.id);
-
-  // Check if both contacts are done → mark complete
+  // Link the note and set the status in a single update.
   const updated = { ...calEntry, ...updateField };
   const contact1Done = !!updated.required_contact_1_note_id || !updated.required_contact_1_type;
   const contact2Done = !!updated.required_contact_2_note_id || !updated.required_contact_2_type;
 
-  if (contact1Done && contact2Done) {
-    await supabase
-      .from("annual_calendar")
-      .update({ status: "complete" })
-      .eq("id", calEntry.id);
-  } else {
-    await supabase
-      .from("annual_calendar")
-      .update({ status: "in_progress" })
-      .eq("id", calEntry.id);
-  }
+  await supabase
+    .from("annual_calendar")
+    .update({ ...updateField, status: contact1Done && contact2Done ? "complete" : "in_progress" })
+    .eq("id", calEntry.id);
 }
 
 /**
@@ -77,4 +65,82 @@ export function matchContactSlot(
   // Default: fill whichever slot is empty
   if (!calEntry.required_contact_1_note_id) return 1;
   return 2;
+}
+
+export interface NoteToSave {
+  /** progress_notes insert payload (must include client_id, note_date, note_category) */
+  row: Record<string, unknown> & { note_date: string; note_category: string };
+  month: number;
+  year: number;
+  slot: 1 | 2;
+}
+
+type CalRow = {
+  id: string;
+  month: number;
+  year: number;
+  required_contact_1_type: string | null;
+  required_contact_2_type: string | null;
+  required_contact_1_note_id: string | null;
+  required_contact_2_note_id: string | null;
+};
+
+/**
+ * Save several notes and link them to the client's calendar in as few
+ * round-trips as possible: one insert for all notes, one read of the
+ * calendar, then one update per calendar month, all sent at once.
+ * (Saving notes one by one with linkNoteToCalendar took ~4 trips per note.)
+ *
+ * Returns the saved note IDs in the same order as `items`.
+ */
+export async function saveNotesAndLinkCalendar(
+  supabase: SupabaseClient,
+  clientId: string,
+  items: NoteToSave[]
+): Promise<{ data: string[] | null; error: { message: string } | null }> {
+  if (items.length === 0) return { data: [], error: null };
+
+  const [{ data: saved, error }, { data: calRows }] = await Promise.all([
+    supabase
+      .from("progress_notes")
+      .insert(items.map((i) => i.row))
+      .select("id, note_date, note_category"),
+    supabase
+      .from("annual_calendar")
+      .select("id, month, year, required_contact_1_type, required_contact_2_type, required_contact_1_note_id, required_contact_2_note_id")
+      .eq("client_id", clientId),
+  ]);
+  if (error || !saved) return { data: null, error: error ?? { message: "Notes were not saved" } };
+
+  // Match each saved row back to its item (by date + category, falling back to position).
+  const ids = items.map((item, idx) => {
+    const match = saved.find(
+      (s) => s.note_date === item.row.note_date && s.note_category === item.row.note_category
+    );
+    return (match ?? saved[idx]).id as string;
+  });
+
+  // Group the note links by calendar month, then send one update per month.
+  const updates = new Map<string, Record<string, string>>();
+  items.forEach((item, idx) => {
+    const cal = (calRows as CalRow[] | null)?.find((c) => c.month === item.month && c.year === item.year);
+    if (!cal) return;
+    const u = updates.get(cal.id) ?? {};
+    u[item.slot === 1 ? "required_contact_1_note_id" : "required_contact_2_note_id"] = ids[idx];
+    updates.set(cal.id, u);
+  });
+
+  await Promise.all(
+    [...updates].map(([calId, u]) => {
+      const merged = { ...(calRows as CalRow[]).find((c) => c.id === calId)!, ...u };
+      const done1 = !!merged.required_contact_1_note_id || !merged.required_contact_1_type;
+      const done2 = !!merged.required_contact_2_note_id || !merged.required_contact_2_type;
+      return supabase
+        .from("annual_calendar")
+        .update({ ...u, status: done1 && done2 ? "complete" : "in_progress" })
+        .eq("id", calId);
+    })
+  );
+
+  return { data: ids, error: null };
 }

@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import type { Profile } from "@/lib/types/database";
 
 export interface AuthUser {
   id: string;
@@ -23,4 +24,15 @@ export const getAuthUser = cache(async (): Promise<AuthUser | null> => {
     id: data.claims.sub,
     email: (data.claims.email as string | undefined) ?? null,
   };
+});
+
+/**
+ * Returns the signed-in user's profile row, or null. Doesn't wait on the auth
+ * check: row-level security limits profiles to the user's own row. Cached per
+ * request so the layout and pages share one query.
+ */
+export const getProfile = cache(async (): Promise<Profile | null> => {
+  const supabase = await createClient();
+  const { data } = await supabase.from("profiles").select("*").maybeSingle();
+  return (data as Profile | null) ?? null;
 });

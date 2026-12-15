@@ -38,9 +38,12 @@ export function NotesListClient({
     if (!confirm(t("notes.deleteConfirm"))) return;
     const supabase = createClient();
     // Unlink from calendar
-    await supabase.from("annual_calendar").update({ required_contact_1_note_id: null, status: "pending" }).eq("required_contact_1_note_id", noteId);
-    await supabase.from("annual_calendar").update({ required_contact_2_note_id: null, status: "pending" }).eq("required_contact_2_note_id", noteId);
-    await supabase.from("client_events").update({ documented_in_note_id: null }).eq("documented_in_note_id", noteId);
+    // Unlink the note everywhere at once, then delete it.
+    await Promise.all([
+      supabase.from("annual_calendar").update({ required_contact_1_note_id: null, status: "pending" }).eq("required_contact_1_note_id", noteId),
+      supabase.from("annual_calendar").update({ required_contact_2_note_id: null, status: "pending" }).eq("required_contact_2_note_id", noteId),
+      supabase.from("client_events").update({ documented_in_note_id: null }).eq("documented_in_note_id", noteId),
+    ]);
     const { error } = await supabase.from("progress_notes").delete().eq("id", noteId);
     if (error) { toast.error(error.message); return; }
     setNotes((prev) => prev.filter((n) => n.id !== noteId));

@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { generateNote } from "@/lib/templates";
 import { snapToWeekday } from "@/lib/calendar/weekday-utils";
 import { getMonthInSpYear } from "@/lib/templates/helpers";
-import { linkNoteToCalendar } from "@/lib/queries/notes";
+import { saveNotesAndLinkCalendar } from "@/lib/queries/notes";
 import { copyRichText } from "@/lib/rich-text";
 import { RichNoteEditor } from "@/components/notes/rich-note-editor";
 import { Button } from "@/components/ui/button";
@@ -242,12 +242,17 @@ export function NoteGeneratorClient(props: Props) {
   async function handleSaveAll(status: "draft" | "finalized") {
     setSaving(true);
     const supabase = createClient();
-    const allTexts: string[] = [];
+    const allTexts = slots.map((s) => s.text);
 
-    for (const slot of slots) {
-      const { data: note, error } = await supabase
-        .from("progress_notes")
-        .insert({
+    // Save both contacts in one request and link them to the calendar together.
+    const { data: noteIds, error } = await saveNotesAndLinkCalendar(
+      supabase,
+      client.id,
+      slots.map((slot) => ({
+        month,
+        year,
+        slot: slot.slot,
+        row: {
           client_id: client.id,
           note_date: slot.date,
           contact_type: slot.contactType,
@@ -255,27 +260,23 @@ export function NoteGeneratorClient(props: Props) {
           note_category: slot.category,
           generated_text: slot.text,
           final_text: slot.text,
-          is_home_visit: calendarEntry?.is_home_visit_month && slot.contactType === "FF",
+          is_home_visit: !!(calendarEntry?.is_home_visit_month && slot.contactType === "FF"),
           status,
           sp_year: calendarEntry?.sp_year ?? null,
-        })
-        .select()
-        .single();
+        },
+      }))
+    );
 
-      if (error) {
-        toast.error(t("notes.errorSavingContact", { slot: String(slot.slot), message: error.message }));
-        setSaving(false);
-        return;
-      }
-
-      // Link to calendar
-      if (note && calendarEntry) {
-        await linkNoteToCalendar(supabase, client.id, note.id, month, year, slot.slot);
-      }
-
-      setSlots((prev) => prev.map((s) => s.slot === slot.slot ? { ...s, noteId: note?.id ?? null } : s));
-      allTexts.push(slot.text);
+    if (error || !noteIds) {
+      toast.error(t("notes.errorSavingContact", { slot: slots.map((s) => s.slot).join(", "), message: error?.message ?? "" }));
+      setSaving(false);
+      return;
     }
+
+    setSlots((prev) => prev.map((s) => {
+      const idx = slots.findIndex((x) => x.slot === s.slot);
+      return idx >= 0 ? { ...s, noteId: noteIds[idx] } : s;
+    }));
 
     if (status === "finalized") {
       await copyRichText(allTexts.join("\n\n" + "=".repeat(60) + "\n\n"));

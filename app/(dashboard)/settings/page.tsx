@@ -1,19 +1,11 @@
-import { createClient } from "@/lib/supabase/server";
-import { getAuthUser } from "@/lib/supabase/auth";
+import { getAuthUser, getProfile } from "@/lib/supabase/auth";
 import { redirect } from "next/navigation";
 import { ProfileForm } from "@/components/layout/profile-form";
 
 export default async function SettingsPage() {
-  const supabase = await createClient();
-  const user = await getAuthUser();
+  const [user, profile] = await Promise.all([getAuthUser(), getProfile()]);
 
   if (!user) redirect("/login");
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .single();
 
   return (
     <div className="max-w-lg">

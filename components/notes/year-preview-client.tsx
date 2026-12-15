@@ -9,7 +9,7 @@ import { snapToWeekday } from "@/lib/calendar/weekday-utils";
 import { getMonthInSpYear } from "@/lib/templates/helpers";
 import { copyRichText } from "@/lib/rich-text";
 import { RichNoteEditor } from "@/components/notes/rich-note-editor";
-import { linkNoteToCalendar } from "@/lib/queries/notes";
+import { saveNotesAndLinkCalendar } from "@/lib/queries/notes";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -217,12 +217,15 @@ export function YearPreviewClient(props: Props) {
   async function handleSaveAll(status: "draft" | "finalized") {
     setSaving(true);
     const supabase = createClient();
-    let saved = 0;
-
-    for (const note of notes) {
-      const { data: savedNote, error } = await supabase
-        .from("progress_notes")
-        .insert({
+    // Save all notes in one request, then link them to the calendar together.
+    const { data: savedIds, error } = await saveNotesAndLinkCalendar(
+      supabase,
+      client.id,
+      notes.map((note) => ({
+        month: note.month,
+        year: note.year,
+        slot: note.slot,
+        row: {
           client_id: client.id,
           note_date: note.date,
           contact_type: note.contactType,
@@ -233,20 +236,16 @@ export function YearPreviewClient(props: Props) {
           is_home_visit: note.isHomeVisit,
           status,
           sp_year: calendar[0]?.sp_year ?? null,
-        })
-        .select()
-        .single();
+        },
+      }))
+    );
 
-      if (error) {
-        toast.error(t("yearPreview.errorSaving", { month: MONTH_NAMES[note.month], slot: note.slot, message: error.message }));
-        continue;
-      }
-
-      if (savedNote) {
-        await linkNoteToCalendar(supabase, client.id, savedNote.id, note.month, note.year, note.slot);
-        saved++;
-      }
+    if (error || !savedIds) {
+      toast.error(error?.message ?? "Save failed");
+      setSaving(false);
+      return;
     }
+    const saved = savedIds.length;
 
     if (status === "finalized") {
       await handleCopyAll();

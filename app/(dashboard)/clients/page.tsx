@@ -63,8 +63,7 @@ const STATUS_SORT: Record<string, number> = {
 
 export default async function ClientsPage() {
   const supabase = await createClient();
-  const user = await getAuthUser();
-  if (!user) redirect("/login");
+  const userPromise = getAuthUser(); // runs alongside the data loads below
 
   // Fetch clients and this month's calendar entries in parallel. The calendar
   // query doesn't need the client IDs: row-level security already limits it to
@@ -80,6 +79,8 @@ export default async function ClientsPage() {
       .select("client_id, month, year, status, required_contact_1_type, required_contact_1_category, required_contact_1_note_id, required_contact_2_type, required_contact_2_category, required_contact_2_note_id")
       .or(`and(month.eq.${currentMonth},year.eq.${currentYear}),and(status.eq.pending,or(year.lt.${currentYear},and(year.eq.${currentYear},month.lt.${currentMonth})))`),
   ]);
+  const user = await userPromise;
+  if (!user) redirect("/login");
 
   if (!clients || clients.length === 0) {
     return (

@@ -59,18 +59,21 @@ export function NoteViewClient({
   async function handleDelete() {
     if (!confirm(t("notes.deleteConfirm"))) return;
     const supabase = createClient();
-    await supabase
-      .from("annual_calendar")
-      .update({ required_contact_1_note_id: null, status: "pending" })
-      .eq("required_contact_1_note_id", note.id);
-    await supabase
-      .from("annual_calendar")
-      .update({ required_contact_2_note_id: null, status: "pending" })
-      .eq("required_contact_2_note_id", note.id);
-    await supabase
-      .from("client_events")
-      .update({ documented_in_note_id: null })
-      .eq("documented_in_note_id", note.id);
+    // Unlink the note everywhere at once, then delete it.
+    await Promise.all([
+      supabase
+        .from("annual_calendar")
+        .update({ required_contact_1_note_id: null, status: "pending" })
+        .eq("required_contact_1_note_id", note.id),
+      supabase
+        .from("annual_calendar")
+        .update({ required_contact_2_note_id: null, status: "pending" })
+        .eq("required_contact_2_note_id", note.id),
+      supabase
+        .from("client_events")
+        .update({ documented_in_note_id: null })
+        .eq("documented_in_note_id", note.id),
+    ]);
     const { error } = await supabase.from("progress_notes").delete().eq("id", note.id);
     if (error) { toast.error(error.message); return; }
     toast.success(t("notes.noteDeleted"));

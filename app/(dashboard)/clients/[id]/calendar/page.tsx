@@ -11,18 +11,20 @@ export default async function ClientCalendarPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-  const user = await getAuthUser();
+  const userPromise = getAuthUser(); // runs alongside the data loads below
+
+  const [{ data: client, error }, { data: calendar }] = await Promise.all([
+    getClient(supabase, id),
+    supabase
+      .from("annual_calendar")
+      .select("*")
+      .eq("client_id", id)
+      .order("year", { ascending: true })
+      .order("month", { ascending: true }),
+  ]);
+  const user = await userPromise;
   if (!user) redirect("/login");
-
-  const { data: client, error } = await getClient(supabase, id);
   if (error || !client) notFound();
-
-  const { data: calendar } = await supabase
-    .from("annual_calendar")
-    .select("*")
-    .eq("client_id", id)
-    .order("year", { ascending: true })
-    .order("month", { ascending: true });
 
   return (
     <div>

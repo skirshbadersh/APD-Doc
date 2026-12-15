@@ -40,8 +40,7 @@ export default async function ClientDetailPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-  const user = await getAuthUser();
-  if (!user) redirect("/login");
+  const userPromise = getAuthUser(); // runs alongside the data loads below
 
   const [
     { data: client, error },
@@ -60,6 +59,8 @@ export default async function ClientDetailPage({
     getClientMedications(supabase, id),
     supabase.from("annual_calendar").select("*").eq("client_id", id).order("year").order("month"),
   ]);
+  const user = await userPromise;
+  if (!user) redirect("/login");
 
   if (error || !client) notFound();
 

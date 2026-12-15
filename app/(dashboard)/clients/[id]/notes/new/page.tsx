@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getAuthUser } from "@/lib/supabase/auth";
+import { getAuthUser, getProfile } from "@/lib/supabase/auth";
 import {
   getClient, getClientConsiderations, getClientContacts,
   getClientServices, getClientGoals, getClientMedications,
@@ -17,8 +17,7 @@ export default async function NewNotePage({
   const { id } = await params;
   const sp = await searchParams;
   const supabase = await createClient();
-  const user = await getAuthUser();
-  if (!user) redirect("/login");
+  const userPromise = getAuthUser(); // runs alongside the data loads below
 
   // Determine month/year (from query params or current date)
   const now = new Date();
@@ -42,7 +41,7 @@ export default async function NewNotePage({
     getClientServices(supabase, id),
     getClientGoals(supabase, id),
     getClientMedications(supabase, id),
-    supabase.from("profiles").select("*").eq("id", user.id).single(),
+    getProfile().then((data) => ({ data })),
     supabase
       .from("annual_calendar")
       .select("*")
@@ -57,6 +56,8 @@ export default async function NewNotePage({
       .is("documented_in_note_id", null)
       .order("event_date", { ascending: false }),
   ]);
+  const user = await userPromise;
+  if (!user) redirect("/login");
 
   if (error || !client) notFound();
 

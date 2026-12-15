@@ -150,3 +150,98 @@ export function urgencySortKey(u: UrgencyLevel): number {
     case "green": return 3;
   }
 }
+
+export interface DashboardData {
+  rows: WorkQueueRow[];
+  overdueCount: number;
+}
+
+/**
+ * Load the dashboard work queue for a month. Works with either the server or
+ * the browser Supabase client. Two rounds of queries: (1) calendar entries,
+ * client names and the overdue count together, (2) the latest note dates.
+ */
+export async function loadDashboardData(
+  supabase: SupabaseClient,
+  month: number,
+  year: number
+): Promise<DashboardData> {
+  // Round 1 (in parallel): this month's calendar entries, active client
+  // names, and the overdue count. Row-level security limits each query to
+  // this user's clients, so none of them needs to wait for another.
+  const [{ data: calEntries }, { data: clients }, { count }] = await Promise.all([
+    supabase
+      .from("annual_calendar")
+      .select("*")
+      .eq("month", month)
+      .eq("year", year),
+    supabase
+      .from("clients")
+      .select("id, first_name, last_name, nickname")
+      .eq("is_active", true),
+    supabase
+      .from("annual_calendar")
+      .select("*", { count: "exact", head: true })
+      .eq("status", "pending")
+      .or(`year.lt.${year},and(year.eq.${year},month.lt.${month})`),
+  ]);
+
+  // Unchanged behavior: with no entries this month, the overdue count shows 0.
+  if (!calEntries || calEntries.length === 0) {
+    return { rows: [], overdueCount: 0 };
+  }
+
+  const clientIds = [...new Set(calEntries.map((e) => e.client_id))];
+
+  const clientMap = new Map(
+    (clients ?? []).map((c) => [c.id, c])
+  );
+
+  // Round 2: most recent note per client for "Last Contact" column
+  const { data: recentNotes } = await supabase
+    .from("progress_notes")
+    .select("client_id, note_date")
+    .in("client_id", clientIds)
+    .order("note_date", { ascending: false });
+
+  const lastContactMap = new Map<string, string>();
+  for (const note of recentNotes ?? []) {
+    if (!lastContactMap.has(note.client_id)) {
+      lastContactMap.set(note.client_id, note.note_date);
+    }
+  }
+
+  const workRows: WorkQueueRow[] = calEntries
+    .filter((e) => clientMap.has(e.client_id))
+    .map((e) => {
+      const client = clientMap.get(e.client_id)!;
+      return {
+        client_id: e.client_id,
+        client_first_name: client.first_name,
+        client_last_name: client.last_name,
+        client_nickname: client.nickname,
+        calendar_id: e.id,
+        sp_year: e.sp_year,
+        month: e.month,
+        year: e.year,
+        contact_1_type: e.required_contact_1_type,
+        contact_1_category: e.required_contact_1_category,
+        contact_1_note_id: e.required_contact_1_note_id,
+        contact_2_type: e.required_contact_2_type,
+        contact_2_category: e.required_contact_2_category,
+        contact_2_note_id: e.required_contact_2_note_id,
+        is_ff_month: e.is_ff_month,
+        is_home_visit_month: e.is_home_visit_month,
+        is_provider_review_month: e.is_provider_review_month,
+        is_hurricane_month: e.is_hurricane_month,
+        is_sa_month: e.is_sa_month,
+        is_pre_sp_month: e.is_pre_sp_month,
+        is_sp_meeting_month: e.is_sp_meeting_month,
+        is_sp_delivery_month: e.is_sp_delivery_month,
+        cal_status: e.status,
+        last_contact_date: lastContactMap.get(e.client_id) ?? null,
+      };
+    });
+
+  return { rows: workRows, overdueCount: count ?? 0 };
+}

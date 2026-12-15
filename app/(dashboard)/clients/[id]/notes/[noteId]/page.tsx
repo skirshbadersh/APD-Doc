@@ -12,13 +12,15 @@ export default async function NoteDetailPage({
 }) {
   const { id, noteId } = await params;
   const supabase = await createClient();
-  const user = await getAuthUser();
+  const userPromise = getAuthUser(); // runs alongside the data loads below
+
+  const [{ data: client, error: clientErr }, { data: note, error: noteErr }] = await Promise.all([
+    getClient(supabase, id),
+    getNote(supabase, noteId),
+  ]);
+  const user = await userPromise;
   if (!user) redirect("/login");
-
-  const { data: client, error: clientErr } = await getClient(supabase, id);
   if (clientErr || !client) notFound();
-
-  const { data: note, error: noteErr } = await getNote(supabase, noteId);
   if (noteErr || !note) notFound();
 
   return (

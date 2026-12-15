@@ -151,43 +151,34 @@ export async function createClient(
 
   if (clientError) return { data: null, error: clientError };
 
+  // After the client row exists, save considerations and any extracted
+  // contacts, goals, medications and services all at once.
   const checked = considerations.filter((c) => c.checked);
-  if (checked.length > 0) {
-    const { error: consError } = await supabase
-      .from("client_special_considerations")
-      .insert(
-        checked.map((c) => ({
-          client_id: client.id,
-          consideration: c.consideration,
-          details: c.details || null,
-        }))
-      );
-    if (consError) return { data: client, error: consError };
-  }
-
-  // Save extracted sub-table data (contacts, goals, medications)
-  if (extractedSubData) {
-    if (extractedSubData.contacts?.length) {
-      await supabase.from("contacts").insert(
-        extractedSubData.contacts.map((c) => ({ ...c, client_id: client.id }))
-      );
-    }
-    if (extractedSubData.goals?.length) {
-      await supabase.from("goals").insert(
-        extractedSubData.goals.map((g) => ({ ...g, client_id: client.id }))
-      );
-    }
-    if (extractedSubData.medications?.length) {
-      await supabase.from("medications").insert(
-        extractedSubData.medications.map((m) => ({ ...m, client_id: client.id }))
-      );
-    }
-    if (extractedSubData.services?.length) {
-      await supabase.from("services").insert(
-        extractedSubData.services.map((s) => ({ ...s, client_id: client.id }))
-      );
-    }
-  }
+  const sub = extractedSubData;
+  const [consResult] = await Promise.all([
+    checked.length > 0
+      ? supabase.from("client_special_considerations").insert(
+          checked.map((c) => ({
+            client_id: client.id,
+            consideration: c.consideration,
+            details: c.details || null,
+          }))
+        )
+      : Promise.resolve({ error: null }),
+    sub?.contacts?.length
+      ? supabase.from("contacts").insert(sub.contacts.map((c) => ({ ...c, client_id: client.id })))
+      : null,
+    sub?.goals?.length
+      ? supabase.from("goals").insert(sub.goals.map((g) => ({ ...g, client_id: client.id })))
+      : null,
+    sub?.medications?.length
+      ? supabase.from("medications").insert(sub.medications.map((m) => ({ ...m, client_id: client.id })))
+      : null,
+    sub?.services?.length
+      ? supabase.from("services").insert(sub.services.map((s) => ({ ...s, client_id: client.id })))
+      : null,
+  ]);
+  if (consResult.error) return { data: client, error: consResult.error };
 
   return { data: client, error: null };
 }
@@ -198,7 +189,9 @@ export async function updateClient(
   formData: ClientFormData,
   considerations: ConsiderationEntry[]
 ) {
-  const { error: clientError } = await supabase
+  // Update the client and clear old considerations at the same time.
+  const [{ error: clientError }] = await Promise.all([
+    supabase
     .from("clients")
     .update({
       first_name: formData.first_name,
@@ -233,15 +226,16 @@ export async function updateClient(
       is_cdc: formData.is_cdc,
       cdc_start_date: formData.cdc_start_date || null,
     })
-    .eq("id", clientId);
+    .eq("id", clientId),
+    supabase
+      .from("client_special_considerations")
+      .delete()
+      .eq("client_id", clientId),
+  ]);
 
   if (clientError) return { error: clientError };
 
-  // Delete existing considerations and re-insert checked ones
-  await supabase
-    .from("client_special_considerations")
-    .delete()
-    .eq("client_id", clientId);
+  // Re-insert the checked considerations
 
   const checked = considerations.filter((c) => c.checked);
   if (checked.length > 0) {
